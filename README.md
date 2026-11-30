@@ -114,7 +114,16 @@ bai_do_xe/
 
 ---
 
-## 6. Hướng dẫn nạp Code & Vận hành
+## 6. Hướng dẫn tải từ GitHub, cài đặt môi trường & Vận hành
+
+### Bước 0: Tải mã nguồn từ GitHub về máy
+1. Cài đặt [Git](https://git-scm.com/downloads) (nếu chưa có).
+2. Mở **PowerShell** hoặc **Command Prompt** tại thư mục muốn lưu dự án và chạy:
+   ```bash
+   git clone https://github.com/trandat09062003/Bai_Do_Xe_Thong_Minh_ESP32.git
+   cd Bai_Do_Xe_Thong_Minh_ESP32
+   ```
+   *(Hoặc nhấn nút **Code -> Download ZIP** trên GitHub rồi giải nén).*
 
 ### Bước 1: Nạp Firmware cho ESP32
 1. Cài đặt **Arduino IDE** (phiên bản 1.8.x hoặc 2.x).
@@ -147,19 +156,28 @@ Nếu kích thước khung thực tế của bạn khác với thông số mặc
    - Gõ `4` -> Lưu Ô 4 (Tầng 2, cột 2).
 5. Gõ phím `p` để in toàn bộ bảng tọa độ, sau đó dán vào dòng 93 của file code chính.
 
-### Bước 3: Cài đặt và chạy hệ thống nhận diện biển số (ANPR)
-1. Cài đặt Python 3.10 hoặc 3.11 trên máy tính Windows.
-2. Mở PowerShell hoặc Command Prompt tại thư mục `baidoxe/firmware`:
+### Bước 3: Cài đặt môi trường Python & chạy hệ thống nhận diện biển số (ANPR)
+1. Cài đặt **Python 3.10 hoặc 3.11** (tải tại [python.org](https://www.python.org/downloads/), nhớ tích chọn **Add Python to PATH** khi cài).
+2. Mở **PowerShell** hoặc **Command Prompt** tại thư mục `baidoxe/firmware`:
+   ```bash
+   cd baidoxe/firmware
+   ```
+3. *(Khuyên dùng)* Tạo và kích hoạt môi trường ảo để tránh xung đột thư viện:
+   ```bash
+   python -m venv venv
+   .\venv\Scripts\activate
+   ```
+4. Cài đặt các thư viện cần thiết:
    ```bash
    pip install -r requirements_anpr.txt
    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    ```
-3. Chạy chương trình nhận diện:
+5. Chạy chương trình nhận diện:
    ```bash
    python anpr_bai_do_xe_final.py
    ```
-   *(hoặc nhấp đúp trực tiếp vào file **`CHAY_ANPR.bat`**)*.
-4. Ứng dụng tự động bật Webcam cổng 0, tự dò tìm địa chỉ IP của ESP32 trong mạng LAN nội bộ và gửi dữ liệu biển số nhận dạng được khi xe vào bãi.
+   *(Hoặc nhấp đúp trực tiếp vào file **`CHAY_ANPR.bat`**)*.
+6. Ứng dụng tự động bật Webcam cổng 0, tự dò tìm địa chỉ IP của ESP32 trong mạng LAN nội bộ và gửi dữ liệu biển số nhận dạng được khi xe vào bãi.
 
 ---
 

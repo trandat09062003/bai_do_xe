@@ -82,12 +82,12 @@ struct SlotInfo {
 
 // Toa do chuan da hieu chinh thuc te cho mo hinh 3 tang x 2 cot:
 SlotInfo slots[TOTAL_SLOTS] = {
-  {false, "", "", "",  14000,      0, 0}, // O 1: Tang 1, Cot 1
-  {false, "", "", "",  25400,      0, 0}, // O 2: Tang 1, Cot 2
-  {false, "", "", "",  12000,  11000, 0}, // O 3: Tang 2, Cot 1
-  {false, "", "", "",  24000,  11000, 0}, // O 4: Tang 2, Cot 2
-  {false, "", "", "",  12000,  21000, 0}, // O 5: Tang 3, Cot 1
-  {false, "", "", "",  24000,  21000, 0}  // O 6: Tang 3, Cot 2
+  {false, "", "", "",  11000,   2200, 0}, // O 1: Tang 1, Cot 1
+  {false, "", "", "",  22000,   2200, 0}, // O 2: Tang 1, Cot 2
+  {false, "", "", "",  11000,  13300, 0}, // O 3: Tang 2, Cot 1
+  {false, "", "", "",  22000,  13300, 0}, // O 4: Tang 2, Cot 2
+  {false, "", "", "",  11000,  23300, 0}, // O 5: Tang 3, Cot 1
+  {false, "", "", "",  22000,  23300, 0}  // O 6: Tang 3, Cot 2
 };
 
 // Lich su vao/ra gan day (luu toi da 20 luot)
@@ -137,6 +137,7 @@ int  currentServoAngle = 180;
 // Che do van hanh: true = Tu dong (RFID + Camera ANPR), false = Thu cong / RFID nhanh khong can doi Camera
 bool requireCameraAI = true;
 String systemStatusText = "San sang don xe";
+String camStreamUrl = "";
 
 bool waitingForPlate = false;
 int pendingSlot = -1;
@@ -234,7 +235,7 @@ void servoExtend()  { writeServoAngle((int)servoExtendMs);  delay(1000); }
 void servoRetract() { writeServoAngle((int)servoRetractMs); delay(1000); }
 
 // --------------------------- 6. DIEU KHIEN STEPPER & CONG TAC HANH TRINH ----------------------
-void stepPulse(int stepPin, int delayUs = 450) {
+void stepPulse(int stepPin, int delayUs = 750) {
   digitalWrite(stepPin, HIGH);
   delayMicroseconds(delayUs);
   digitalWrite(stepPin, LOW);
@@ -371,6 +372,16 @@ void storeCarToSlot(int slotIdx) {
   systemStatusText = "Dang cat xe vao Vi tri " + String(slotIdx + 1) + "...";
   lcd.clear();
   lcd.setCursor(0, 0); lcd.print("Gui xe -> O "); lcd.print(slotIdx + 1);
+  lcd.setCursor(0, 1); lcd.print("Lay xe tai (0,0)");
+  moveToAbsolute(0, 1000);
+  delay(200);
+  servoExtend();
+  delay(300);
+  moveToAbsolute(0, 2200);
+  delay(200);
+  servoRetract();
+  delay(300);
+
   lcd.setCursor(0, 1); lcd.print("X:" + String(targetX) + " Z:" + String(targetZ));
 
   moveToAbsolute(targetX, targetZ);
@@ -378,7 +389,12 @@ void storeCarToSlot(int slotIdx) {
 
   lcd.setCursor(0, 1); lcd.print("Day khay vao o  ");
   servoExtend();
-  delay(400);
+  delay(300);
+
+  long dropZ = (targetZ == 2200) ? 1000 : ((targetZ >= 1000) ? (targetZ - 1000) : 0);
+  lcd.setCursor(0, 1); lcd.print("Ha Z dat xe     ");
+  moveToAbsolute(targetX, dropZ);
+  delay(200);
 
   lcd.setCursor(0, 1); lcd.print("Rut thanh rang  ");
   servoRetract();
@@ -417,12 +433,17 @@ void retrieveCarFromSlot(int slotIdx) {
   lcd.setCursor(0, 0); lcd.print("Lay xe -> O "); lcd.print(slotIdx + 1);
   lcd.setCursor(0, 1); lcd.print("X:" + String(targetX) + " Z:" + String(targetZ));
 
-  moveToAbsolute(targetX, targetZ);
+  long pickZ = (targetZ == 2200) ? 1000 : ((targetZ >= 1000) ? (targetZ - 1000) : 0);
+  moveToAbsolute(targetX, pickZ);
   delay(300);
 
   lcd.setCursor(0, 1); lcd.print("Do lay khay xe  ");
   servoExtend();
-  delay(400);
+  delay(300);
+
+  lcd.setCursor(0, 1); lcd.print("Nang Z lay xe   ");
+  moveToAbsolute(targetX, targetZ);
+  delay(200);
 
   lcd.setCursor(0, 1); lcd.print("Keo khay xe ra  ");
   servoRetract();
@@ -598,7 +619,14 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
         <div class="card">
           <div style="font-weight:700; font-size:1rem; margin-bottom:6px;">Sơ đồ bãi đỗ xe 3 tầng</div>
-          <div id="floorDiagram">Đang tải sơ đồ...</div>
+          <div class="card">
+          <div style="font-weight:700;margin-bottom:8px;">Camera AI Trực Tiếp</div>
+          <div style="text-align:center;background:#0f172a;border-radius:8px;padding:8px;min-height:110px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:0.85rem;">
+            <span id="camPlaceholder">Chưa kết nối Camera AI (Chạy CHAY_ANPR.bat trên máy tính)</span>
+            <img id="camLiveImg" style="display:none;max-width:100%;max-height:300px;border-radius:6px;" alt="Camera AI">
+          </div>
+        </div>
+        <div id="floorDiagram">Đang tải sơ đồ...</div>
         </div>
       </div>
 
@@ -786,14 +814,14 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       fetch('/api/set_price?price='+p).then(r=>r.text()).then(m=>{ showToast(m); fetchStatus(); });
     }
     function exportBillingCSV() {
-      let csv = '\uFEFFSTT,Bien so xe,Tang,Vi tri,Time In,Time Out,Thoi gian gui,Don gia,Thanh tien,Trang thai\n';
-      lastBillingRows.forEach((b, i) => {
-        csv += `${i+1},"${b.plate}",${b.floor},${b.slot},"${b.timeIn}","${b.timeOut}","${fmtDur(b.durMin)}",${b.unitPrice},${b.fee},"${b.status}"\n`;
-      });
+      let rows = lastBillingRows.map((b, i) => `<tr><td>${i+1}</td><td>${b.plate||''}</td><td>${b.floor}</td><td>${b.slot}</td><td>${b.timeIn||''}</td><td>${b.timeOut||''}</td><td>${fmtDur(b.durMin)}</td><td>${b.unitPrice}</td><td>${b.fee}</td><td>${b.status}</td></tr>`).join('');
+      let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body><table border="1"><tr style="background:#1e3a8a;color:#fff;font-weight:bold;"><th>STT</th><th>Biển số xe</th><th>Tầng</th><th>Vị trí</th><th>Time In</th><th>Time Out</th><th>Thời gian gửi</th><th>Đơn giá (VNĐ)</th><th>Thành tiền (VNĐ)</th><th>Trạng thái</th></tr>${rows}</table></body></html>`;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
-      a.download = 'bang_chi_phi_gui_xe.csv';
+      a.href = URL.createObjectURL(new Blob(['\uFEFF' + html], {type:'application/vnd.ms-excel;charset=utf-8;'}));
+      a.download = 'bang_chi_phi_gui_xe.xls';
+      document.body.appendChild(a);
       a.click();
+      a.remove();
     }
 
     document.addEventListener('keydown', e => {
@@ -811,6 +839,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       document.getElementById('topCoord').innerText = `X: ${d.currentX} | Z: ${d.currentZ}`;
       document.getElementById('ctrlCoord').innerText = `X=${d.currentX} | Z=${d.currentZ}`;
       document.getElementById('sysStatusTxt').innerText = d.statusText || 'Sẵn sàng';
+      camUrl = d.camStreamUrl || '';
       document.getElementById('camModeTxt').innerText = d.requireCameraAI ? 'Chế độ: Tự động (RFID + Camera AI)' : 'Chế độ: RFID Nhanh (Không cần chờ Camera)';
       document.getElementById('btnCamToggle').innerText = d.requireCameraAI ? 'Đang bật: Chờ Camera AI' : 'Đang bật: Quẹt thẻ cất ngay';
 
@@ -920,8 +949,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       document.getElementById('billingTable').innerHTML = bTbl || '<tr><td colspan="10" style="text-align:center;color:var(--muted);">Chưa có dữ liệu chi phí gửi xe.</td></tr>';
     }
 
+    let camUrl = '';
     function fetchStatus() { fetch('/api/status').then(r=>r.json()).then(updateUI).catch(()=>{}); }
     setInterval(fetchStatus, 1000);
+    function startCamStream() {
+      const img = document.getElementById('camLiveImg');
+      const ph = document.getElementById('camPlaceholder');
+      img.onload = () => { img.style.display = 'block'; ph.style.display = 'none'; };
+      img.onerror = () => {
+        img.style.display = 'none'; ph.style.display = 'block';
+        setTimeout(startCamStream, 2000);
+      };
+      img.src = 'http://localhost:8765/stream.mjpg';
+    }
+    startCamStream();
     fetchStatus();
   </script>
 </body>
@@ -936,6 +977,7 @@ void handleApiStatus() {
   json += "\"isHomed\":" + String(isHomed ? "true" : "false") + ",";
   json += "\"requireCameraAI\":" + String(requireCameraAI ? "true" : "false") + ",";
   json += "\"statusText\":\"" + systemStatusText + "\",";
+  json += "\"camStreamUrl\":\"" + camStreamUrl + "\",";
   json += "\"currentX\":" + String(currentX) + ",";
   json += "\"currentZ\":" + String(currentZ) + ",";
   json += "\"servoExtendMs\":" + String(servoExtendMs) + ",";
@@ -1235,6 +1277,10 @@ void setup() {
   server.on("/api/servo", HTTP_GET, handleApiServo);
   server.on("/api/servo_save", HTTP_GET, handleApiServoSave);
   server.on("/api/set_price", HTTP_GET, handleApiSetPrice);
+  server.on("/api/set_cam_url", HTTP_GET, []() {
+    if (server.hasArg("url")) camStreamUrl = server.arg("url");
+    server.send(200, "text/plain", "OK");
+  });
   server.begin();
 
   lcd.clear();
