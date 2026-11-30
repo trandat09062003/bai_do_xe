@@ -136,12 +136,16 @@ int  currentServoAngle = 180;
 
 // Che do van hanh: true = Tu dong (RFID + Camera ANPR), false = Thu cong / RFID nhanh khong can doi Camera
 bool requireCameraAI = true;
+bool manualParkMode = false;
+bool waitingForManualSlot = false;
+bool fireAlarmActive = false;
 String systemStatusText = "San sang don xe";
 String camStreamUrl = "";
 
 bool waitingForPlate = false;
 int pendingSlot = -1;
 String pendingUID = "";
+String pendingPlate = "";
 int sessionId = 100;
 
 String formatUptime() {
@@ -230,9 +234,15 @@ void writeServoAngle(int angle) {
 #endif
 }
 
-void servoStop()    { }
-void servoExtend()  { writeServoAngle((int)servoExtendMs);  delay(1000); }
-void servoRetract() { writeServoAngle((int)servoRetractMs); delay(1000); }
+void servoStop() {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(PIN_SERVO_PWM, 0);
+#else
+  ledcWrite(4, 0);
+#endif
+}
+void servoExtend()  { writeServoAngle((int)servoExtendMs);  delay(1000); servoStop(); }
+void servoRetract() { writeServoAngle((int)servoRetractMs); delay(1000); servoStop(); }
 
 // --------------------------- 6. DIEU KHIEN STEPPER & CONG TAC HANH TRINH ----------------------
 void stepPulse(int stepPin, int delayUs = 750) {
@@ -586,6 +596,10 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
   </style>
 </head>
 <body>
+<div id="fireWarningBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9999;background:#dc2626;color:#fff;text-align:center;padding:18px 16px;font-size:22px;font-weight:900;letter-spacing:1px;box-shadow:0 4px 20px rgba(220,38,38,0.6);animation:fireBlink 0.7s infinite alternate;">
+  ⚠️ WARNING: PHÁT HIỆN LỬA! CẢNH BÁO CHÁY KHẨN CẤP! ⚠️
+</div>
+<style>@keyframes fireBlink{from{background:#dc2626;}to{background:#991b1b;}}</style>
   <header class="topbar">
     <div class="brand">&#x1F697; HỆ THỐNG QUẢN LÝ BÃI ĐỖ XE THÔNG MINH</div>
     <div class="top-badges">
@@ -624,6 +638,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn-navy" onclick="goHome()">&#x21bb; Về Home (0,0)</button>
             <button class="btn-amber" onclick="toggleCamMode()" id="btnCamToggle">Chế độ: Chờ Camera AI</button>
+            <button class="btn-primary" onclick="toggleParkMode()" id="btnParkMode">Gửi xe: Tự động</button>
+          </div>
+          <div id="manualSlotBox" style="display:none;margin-top:10px;padding:12px;border-radius:8px;background:#fef3c7;border:2px solid #f59e0b;">
+            <div style="font-weight:700;color:#92400e;margin-bottom:8px;">Chọn vị trí đỗ cho xe: <span id="manualPlateTxt"></span></div>
+            <div id="manualSlotBtns" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
           </div>
         </div>
 
@@ -825,7 +844,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     function exportBillingCSV() {
       let rows = lastBillingRows.map((b, i) => `<tr><td>${i+1}</td><td>${b.plate||''}</td><td>${b.floor}</td><td>${b.slot}</td><td>${b.timeIn||''}</td><td>${b.timeOut||''}</td><td>${fmtDur(b.durMin)}</td><td>${b.unitPrice}</td><td>${b.fee}</td><td>${b.status}</td></tr>`).join('');
-      let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body><table border="1"><tr style="background:#1e3a8a;color:#fff;font-weight:bold;"><th>STT</th><th>Biển số xe</th><th>Tầng</th><th>Vị trí</th><th>Time In</th><th>Time Out</th><th>Thời gian gửi</th><th>Đơn giá (VNĐ)</th><th>Thành tiền (VNĐ)</th><th>Trạng thái</th></tr>${rows}</table></body></html>`;
+      let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"></head><body>
+<div id="fireWarningBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9999;background:#dc2626;color:#fff;text-align:center;padding:18px 16px;font-size:22px;font-weight:900;letter-spacing:1px;box-shadow:0 4px 20px rgba(220,38,38,0.6);animation:fireBlink 0.7s infinite alternate;">
+  ⚠️ WARNING: PHÁT HIỆN LỬA! CẢNH BÁO CHÁY KHẨN CẤP! ⚠️
+</div>
+<style>@keyframes fireBlink{from{background:#dc2626;}to{background:#991b1b;}}</style><table border="1"><tr style="background:#1e3a8a;color:#fff;font-weight:bold;"><th>STT</th><th>Biển số xe</th><th>Tầng</th><th>Vị trí</th><th>Time In</th><th>Time Out</th><th>Thời gian gửi</th><th>Đơn giá (VNĐ)</th><th>Thành tiền (VNĐ)</th><th>Trạng thái</th></tr>${rows}</table></body></html>`;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\uFEFF' + html], {type:'application/vnd.ms-excel;charset=utf-8;'}));
       a.download = 'bang_chi_phi_gui_xe.xls';
@@ -844,14 +867,32 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if(k==='h') goHome();
     });
 
+    function toggleParkMode() { fetch('/api/toggle_park_mode').then(() => refreshAll()); }
+    function confirmManualSlot(s) { fetch('/api/confirm_slot?slot=' + s).then(() => refreshAll()); }
     function updateUI(d) {
       if(!d) return;
       document.getElementById('topCoord').innerText = `X: ${d.currentX} | Z: ${d.currentZ}`;
       document.getElementById('ctrlCoord').innerText = `X=${d.currentX} | Z=${d.currentZ}`;
       document.getElementById('sysStatusTxt').innerText = d.statusText || 'Sẵn sàng';
+      const fw = document.getElementById('fireWarningBanner');
+      if(fw) fw.style.display = d.fireAlarm ? 'block' : 'none';
       camUrl = d.camStreamUrl || '';
       document.getElementById('camModeTxt').innerText = d.requireCameraAI ? 'Chế độ: Tự động (RFID + Camera AI)' : 'Chế độ: RFID Nhanh (Không cần chờ Camera)';
       document.getElementById('btnCamToggle').innerText = d.requireCameraAI ? 'Đang bật: Chờ Camera AI' : 'Đang bật: Quẹt thẻ cất ngay';
+      const bpm = document.getElementById('btnParkMode');
+      if(bpm) bpm.innerText = d.manualParkMode ? 'Gửi xe: Thủ công (Chọn ô)' : 'Gửi xe: Tự động';
+      const msb = document.getElementById('manualSlotBox');
+      if(msb) {
+        if(d.waitingForManualSlot && d.slots) {
+          msb.style.display = 'block';
+          document.getElementById('manualPlateTxt').innerText = d.pendingPlate || '';
+          document.getElementById('manualSlotBtns').innerHTML = d.slots.map((s, i) =>
+            `<button class="${s.occupied ? 'btn-muted' : 'btn-green'}" ${s.occupied ? 'disabled' : ''} onclick="confirmManualSlot(${i})">Ô ${i+1}${s.occupied ? ' (Đầy)' : ''}</button>`
+          ).join('');
+        } else {
+          msb.style.display = 'none';
+        }
+      }
 
       if(d.servoAngle !== undefined) {
         curSrvAng = d.servoAngle;
@@ -986,6 +1027,10 @@ void handleApiStatus() {
   json += "\"connected\":true,";
   json += "\"isHomed\":" + String(isHomed ? "true" : "false") + ",";
   json += "\"requireCameraAI\":" + String(requireCameraAI ? "true" : "false") + ",";
+  json += "\"manualParkMode\":" + String(manualParkMode ? "true" : "false") + ",";
+  json += "\"waitingForManualSlot\":" + String(waitingForManualSlot ? "true" : "false") + ",";
+  json += "\"pendingPlate\":\"" + pendingPlate + "\",";
+  json += "\"fireAlarm\":" + String(fireAlarmActive ? "true" : "false") + ",";
   json += "\"statusText\":\"" + systemStatusText + "\",";
   json += "\"camStreamUrl\":\"" + camStreamUrl + "\",";
   json += "\"currentX\":" + String(currentX) + ",";
@@ -1062,9 +1107,19 @@ void handleApiPlate() {
   if (server.hasArg("plate")) {
     String plate = server.arg("plate");
     if (waitingForPlate && pendingSlot >= 0 && pendingSlot < TOTAL_SLOTS) {
+      if (manualParkMode) {
+        slots[pendingSlot].uid = "";
+        pendingPlate = plate;
+        waitingForManualSlot = true;
+        systemStatusText = "Cho chon vi tri do xe tren Web (" + plate + ")";
+        lcd.clear();
+        lcd.setCursor(0, 0); lcd.print("BS: " + plate);
+        lcd.setCursor(0, 1); lcd.print("Chon O tren Web");
+        beep(1, 150);
+        server.send(200, "text/plain", "WAIT_MANUAL_SLOT: " + plate);
+        return;
+      }
       slots[pendingSlot].plate = plate;
-      waitingForPlate = false;
-      sessionId++;
       lcd.clear();
       lcd.setCursor(0, 0); lcd.print("BIEN SO: " + plate);
       lcd.setCursor(0, 1); lcd.print("Luu O " + String(pendingSlot + 1));
@@ -1235,13 +1290,14 @@ void setup() {
   buzzerOff(); pinMode(PIN_BUZZER, OUTPUT); buzzerOff();
   beep(2, 80);
 
+  loadConfigFromNVS();
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttach(PIN_SERVO_PWM, SERVO_FREQ, SERVO_RES);
 #else
   ledcSetup(4, SERVO_FREQ, SERVO_RES);
   ledcAttachPin(PIN_SERVO_PWM, 4);
 #endif
-  writeServoAngle((int)servoRetractMs);
+  servoStop();
 
   lcd.init(); lcd.backlight();
   lcd.setCursor(0, 0); lcd.print("BAI DO XE 6 O");
@@ -1291,6 +1347,21 @@ void setup() {
     if (server.hasArg("url")) camStreamUrl = server.arg("url");
     server.send(200, "text/plain", "OK");
   });
+  server.on("/api/toggle_park_mode", []() {
+    manualParkMode = !manualParkMode;
+    server.send(200, "text/plain", manualParkMode ? "MANUAL" : "AUTO");
+  });
+  server.on("/api/confirm_slot", []() {
+    if (!waitingForManualSlot) { server.send(400, "text/plain", "NOT_WAITING"); return; }
+    int s = server.hasArg("slot") ? server.arg("slot").toInt() : -1;
+    if (s < 0 || s >= TOTAL_SLOTS || slots[s].occupied) { server.send(400, "text/plain", "INVALID_SLOT"); return; }
+    waitingForManualSlot = false;
+    pendingSlot = s;
+    slots[s].uid = pendingUID;
+    slots[s].plate = pendingPlate;
+    server.send(200, "text/plain", "OK");
+    storeCarToSlot(s);
+  });
   server.begin();
 
   lcd.clear();
@@ -1304,10 +1375,10 @@ void loop() {
   if (isLimitZMinHit())  currentZ = 0;
 
   // Cam bien lua LM393 (GPIO 35): LOW = Co lua -> Bao coi khan cap
-  static bool fireAlarmActive = false;
   if (digitalRead(PIN_IR_GATE) == LOW) {
     if (!fireAlarmActive) {
       fireAlarmActive = true;
+      servoStop();
       systemStatusText = "CANH BAO CHAY! Phat hien lua!";
       lcd.clear();
       lcd.setCursor(0, 0); lcd.print("CANH BAO CHAY!");
@@ -1370,8 +1441,19 @@ void loop() {
           lcd.setCursor(0, 0); lcd.print("Vao O " + String(emptySlot + 1));
           lcd.setCursor(0, 1); lcd.print("Cho quet bien so");
         } else {
-          slots[emptySlot].plate = "THE-" + scannedUID.substring(0, 4);
-          storeCarToSlot(emptySlot);
+          if (manualParkMode) {
+            slots[emptySlot].uid = "";
+            pendingUID = scannedUID;
+            pendingPlate = "THE-" + scannedUID.substring(0, 4);
+            waitingForManualSlot = true;
+            systemStatusText = "Cho chon vi tri do xe tren Web (" + pendingPlate + ")";
+            lcd.clear();
+            lcd.setCursor(0, 0); lcd.print("THE: " + pendingPlate);
+            lcd.setCursor(0, 1); lcd.print("Chon O tren Web");
+          } else {
+            slots[emptySlot].plate = "THE-" + scannedUID.substring(0, 4);
+            storeCarToSlot(emptySlot);
+          }
         }
       }
     }
