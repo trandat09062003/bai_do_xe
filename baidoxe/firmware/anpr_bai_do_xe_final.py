@@ -245,6 +245,8 @@ def laptop_ip_for_esp32() -> str:
         sock.close()
 
 
+_latest_live_jpeg = b""
+
 class PlateImageHandler(BaseHTTPRequestHandler):
     def _cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -259,6 +261,34 @@ class PlateImageHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+
+        if path == "/stream.mjpg":
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-store")
+            self._cors_headers()
+            self.end_headers()
+            try:
+                while True:
+                    data = _latest_live_jpeg
+                    if data:
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(data)).encode() + b"\r\n\r\n" + data + b"\r\n")
+                    time.sleep(0.04)
+            except Exception:
+                pass
+            return
+
+        if path == "/live.jpg":
+            data = _latest_live_jpeg
+            self.send_response(200 if data else 503)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self._cors_headers()
+            self.end_headers()
+            if data:
+                self.wfile.write(data)
+            return
 
         if path == "/health":
             body = b"ANPR image server OK"
@@ -631,9 +661,6 @@ def read_plate_text(reader: easyocr.Reader, plate_crop):
 
 
 def post_plate_to_esp32(plate: str, confidence: float, image_url: str) -> bool:
-    if confidence < OCR_SEND_THRESHOLD:
-        return False
-
     with _esp32_state_lock:
         is_connected = _esp32_state.get("connected", False)
 
@@ -738,6 +765,7 @@ def main():
                 continue
 
             read_failures = 0
+            frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
             frame_number += 1
 
             with _esp32_state_lock:
@@ -809,7 +837,7 @@ def main():
                                 current_matches = sum(1 for p, _, _ in votes if p == plate)
                                 banner_text = (
                                     f"[Khay #{pending_slot+1}] {plate} | {ocr_conf:.1%} "
-                                    f"(On dinh: {current_matches}/{STABLE_VOTES})"
+                                    f"(On dinh: {min(current_matches, STABLE_VOTES)}/{STABLE_VOTES})"
                                 )
                                 banner_color = (0, 255, 0) if is_high_conf else (0, 255, 255)
                             else:
@@ -833,9 +861,9 @@ def main():
                             default=(0.0, None),
                         )[1]
 
-                        if count >= STABLE_VOTES and best_conf >= OCR_SEND_THRESHOLD:
-                            history_image_url = save_plate_capture(stable_plate, best_conf, best_crop)
-                            if history_image_url and post_plate_to_esp32(stable_plate, best_conf, history_image_url):
+                        if count >= STABLE_VOTES:
+                            history_image_url = save_plate_capture(stable_plate, best_conf, best_crop) or ""
+                            if post_plate_to_esp32(stable_plate, best_conf, history_image_url):
                                 completed_session_id = session_id
                                 votes.clear()
                                 banner_text = f"DA LUU KHAY #{pending_slot+1}: {stable_plate} ({best_conf:.1%}) - DA KHOA"
@@ -850,6 +878,17 @@ def main():
                 cv2.FONT_HERSHEY_SIMPLEX, 0.60, banner_color, 2, cv2.LINE_AA
             )
             cv2.imshow(window_name, frame)
+            stream_img = cv2.resize(frame, (480, 320))
+            ok_jpg, buf_jpg = cv2.imencode(".jpg", stream_img, [int(cv2.IMWRITE_JPEG_QUALITY), 50])
+            if ok_jpg:
+                global _latest_live_jpeg
+                _latest_live_jpeg = buf_jpg.tobytes()
+            if ESP32_BASE_URL and (now - getattr(main, "_last_cam_push", 0.0) > 10.0):
+                main._last_cam_push = now
+                try:
+                    requests.get(f"{ESP32_BASE_URL.rstrip('/')}/api/set_cam_url", params={"url": f"{_image_server_base_url}/live.jpg"}, timeout=2.0)
+                except Exception:
+                    pass
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), ord("Q"), 27):
                 break

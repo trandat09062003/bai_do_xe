@@ -372,12 +372,12 @@ void storeCarToSlot(int slotIdx) {
   systemStatusText = "Dang cat xe vao Vi tri " + String(slotIdx + 1) + "...";
   lcd.clear();
   lcd.setCursor(0, 0); lcd.print("Gui xe -> O "); lcd.print(slotIdx + 1);
-  lcd.setCursor(0, 1); lcd.print("Lay xe tai (0,0)");
-  moveToAbsolute(0, 1000);
+  lcd.setCursor(0, 1); lcd.print("Lay xe tai X1800");
+  moveToAbsolute(1800, 1000);
   delay(200);
   servoExtend();
   delay(300);
-  moveToAbsolute(0, 2200);
+  moveToAbsolute(1800, 2200);
   delay(200);
   servoRetract();
   delay(300);
@@ -449,7 +449,17 @@ void retrieveCarFromSlot(int slotIdx) {
   servoRetract();
   delay(300);
 
-  lcd.setCursor(0, 1); lcd.print("Ve diem tra xe  ");
+  lcd.setCursor(0, 1); lcd.print("Dua xe ve bai   ");
+  moveToAbsolute(1800, 2200);
+  delay(200);
+  servoExtend();
+  delay(300);
+  moveToAbsolute(1800, 1000);
+  delay(200);
+  servoRetract();
+  delay(300);
+
+  lcd.setCursor(0, 1); lcd.print("Ve goc (0,0)    ");
   moveToAbsolute(0, 0);
 
   String timeOutStr = formatUptime();
