@@ -194,8 +194,8 @@ void loadConfigFromNVS() {
     slots[i].stepX = prefs.getLong(("sx" + String(i)).c_str(), slots[i].stepX);
     slots[i].stepZ = prefs.getLong(("sz" + String(i)).c_str(), slots[i].stepZ);
   }
-  servoExtendMs  = constrain(prefs.getLong("srvExt", 0), 0, 180);
-  servoRetractMs = constrain(prefs.getLong("srvRet", 180), 0, 180);
+  servoExtendMs  = 0;
+  servoRetractMs = 180;
   unitPriceVnd   = prefs.getLong("price", 5000);
   prefs.end();
 }
