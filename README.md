@@ -2,7 +2,6 @@
 
 Dự án thiết kế và chế tạo mô hình bãi đỗ xe ô tô tự động 4 vị trí (2 tầng x 2 cột), kết hợp hệ thống thị giác máy tính nhận diện biển số xe (ANPR) và cơ cấu vận chuyển 2 trục X - Z.
 
-* **Tác giả:** Trần Đạt ([@trandat09062003](https://github.com/trandat09062003))
 * **Vi điều khiển chính:** ESP32-WROOM-32 (DevKit V1 - 30 pins)
 * **Xử lý ảnh & AI:** Python 3 + YOLOv8 Plate Detection + EasyOCR
 * **Thiết kế phần cứng:** Altium Designer (Schematic & PCB 2 lớp)
